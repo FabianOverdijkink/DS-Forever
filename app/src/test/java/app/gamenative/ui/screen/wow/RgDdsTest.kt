@@ -15,6 +15,20 @@ import java.io.File
 class RgDdsTest {
     private val launcher by lazy { File("src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt").readText().replace("\r\n", "\n") }
 
+    @Test fun theRetailRgDdsIsFoundByItsOwnBuildWords() {
+        // read over ADB from a retail unit (Android 16): the maker is Qualcomm's reference name
+        assertTrue(RgDds.isRgDds("QUALCOMM", "RG DDS", device = "pineapple", product = "pineapple"))
+        // and its renderer would have taken the Thor's 740 profile without the flag
+        assertNull(GpuProfilePick.adrenoModel("Adreno (TM) 22"))
+        assertEquals(Kind.ADRENO_740, GpuProfilePick.kind(false, false, "Adreno (TM) 22", "QUALCOMM"))
+        assertEquals(Kind.RG_DDS, GpuProfilePick.kind(false, false, "Adreno (TM) 22", "QUALCOMM", rgDds = true))
+        // display 0 reports its mode as 720 x 1200
+        assertEquals("1200x720", RgDds.exactPanel(720, 1200))
+        // other Qualcomm reference builds are not it
+        assertFalse(RgDds.isRgDds("QUALCOMM", "pineapple for arm64", device = "pineapple"))
+        assertFalse(RgDds.isRgDds("QUALCOMM", "RG DS"))
+    }
+
     @Test fun theRgDdsIsFoundByMakerAndModel() {
         for (model in listOf("RG DDS", "RG-DDS", "rg_dds", "RGDDS", "Anbernic RG DDS")) {
             assertTrue(model, RgDds.isRgDds("ANBERNIC", model))
@@ -28,16 +42,17 @@ class RgDdsTest {
     @Test fun otherDevicesAreNotTheRgDds() {
         // other Anbernics
         for (model in listOf("RG DS", "RG557", "RG406H", "RG Cube", "RG 477M", "")) assertFalse(model, RgDds.isRgDds("ANBERNIC", model))
-        // another maker, even with the same words
-        assertFalse(RgDds.isRgDds("AYN", "RG DDS"))
+        // another maker's device; another maker naming RG DDS only somewhere other than the model
+        assertFalse(RgDds.isRgDds("AYN", "Thor"))
+        assertFalse(RgDds.isRgDds("AYN", "Thor", device = "rgdds"))
         assertFalse(RgDds.isRgDds("Retroid", "Pocket Duo"))
         assertFalse(RgDds.isRgDds(null, null))
     }
 
     @Test fun theRgDdsTakesItsOwnProfileBeforeTheRenderer() {
         // its renderer has no three-digit model: without the flag it fell to the Thor's 740 profile
-        assertEquals(Kind.ADRENO_740, GpuProfilePick.kind(false, false, "Adreno (TM) A22", "ANBERNIC"))
-        assertEquals(Kind.RG_DDS, GpuProfilePick.kind(false, false, "Adreno (TM) A22", "ANBERNIC", rgDds = true))
+        assertEquals(Kind.ADRENO_740, GpuProfilePick.kind(false, false, "Adreno (TM) 22", "QUALCOMM"))
+        assertEquals(Kind.RG_DDS, GpuProfilePick.kind(false, false, "Adreno (TM) 22", "QUALCOMM", rgDds = true))
         // whatever the other reads say
         assertEquals(Kind.RG_DDS, GpuProfilePick.kind(true, true, null, null, rgDds = true))
         // the default is off: every call before keeps its answer

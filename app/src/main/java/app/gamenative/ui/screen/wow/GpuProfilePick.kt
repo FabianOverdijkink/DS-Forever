@@ -11,7 +11,7 @@ import java.util.Locale
  * 7xx; the player tests it."
  *
  * So, in order (the first two exactly as before, the RG DDS ahead of them all):
- * - [Kind.RG_DDS]: the Anbernic RG DDS by its maker and model ([RgDds.isRgDds]): its Adreno A22 has no three-digit model, so the renderer
+ * - [Kind.RG_DDS]: the Anbernic RG DDS by its maker and model ([RgDds.isRgDds]): its "Adreno (TM) 22" has no three-digit model, so the renderer
  *   alone would take it to the Thor's 740 profile; the phone's own Vulkan driver at the top screen's 1200 x 720.
  * - [Kind.ADRENO_8XX]: an Adreno 8xx device (the launcher's own read: renderer, SoC, hardware).
  * - [Kind.THOR_LITE]: the Thor Lite's Adreno 650 (or any 6xx).

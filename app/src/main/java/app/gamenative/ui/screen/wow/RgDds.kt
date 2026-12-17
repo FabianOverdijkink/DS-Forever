@@ -9,13 +9,13 @@ import kotlin.math.roundToInt
  * THE ANBERNIC RG DDS (Snapdragon G2 Gen 2 / Adreno A22, 8 or 12 GB, a 1200 x 720 top screen and a 960 x 720 bottom screen, Android 16).
  *
  * Why it needs its own profile:
- * - its GPU is not a numbered Adreno 7xx/8xx, so a renderer such as "Adreno (TM) A22" has no three-digit model and the pick fell through
- *   to the Thor's Adreno 740 profile ([GpuProfilePick.kind]): the Thor's own Turnip build, which is not known to drive this chip;
+ * - its GPU is not a numbered Adreno 7xx/8xx: its renderer reads "Adreno (TM) 22", which has no three-digit model, so the pick fell
+ *   through to the Thor's Adreno 740 profile ([GpuProfilePick.kind]): the Thor's own Turnip build, which is not known to drive this chip;
  * - its top screen is 5:3. The container's default shape for a panel under 1.7 is 16:10 ([PanelFit.defaultFor]), 4 % off a 5:3 panel,
  *   more than [PanelFit.TOLERANCE], so taps would be refused and the picture stretched.
  *
  * The RG DDS therefore takes the phone's own (vendor) Vulkan driver, as the generic Adreno 7xx profile does, and the top screen's exact
- * shape. UNTESTED on the device: every value here is from the published specifications.
+ * shape. The Build words, renderer and panel sizes were read off a retail unit ([isRgDds]); the game itself is not yet tested on it.
  *
  * Pure, apart from [isRgDdsNow], so a JVM test covers it.
  */
@@ -28,16 +28,21 @@ internal object RgDds {
     const val SCREEN_SIZE = "${TOP_WIDTH}x$TOP_HEIGHT"
 
     /** the report's words */
-    const val EDITION = "Anbernic RG DDS: Snapdragon G2 Gen 2 / Adreno A22, the phone's own Vulkan driver (untested)"
+    const val EDITION = "Anbernic RG DDS: Snapdragon G2 Gen 2 (SG6275P) / Adreno 22, the phone's own Vulkan driver"
 
     /** "RG DDS", "RG-DDS", "rg_dds", "RGDDS" -> "RGDDS" */
     private fun squash(s: String?): String = s.orEmpty().uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
     /**
-     * the RG DDS by Build's words: the maker Anbernic and "RG DDS" in the model, the device or the product name (whichever Anbernic's
-     * firmware fills in). Never another Anbernic (the RG DS, the RG 557 ...) and never a device of another maker.
+     * the RG DDS by Build's words. Read off a retail unit over ADB (2026-12-18, Android 16): ro.product.manufacturer "QUALCOMM", brand
+     * "qti", model "RG DDS", device / product "pineapple", SoC "SG6275P", GL renderer "Adreno (TM) 22", display 0 720 x 1200 (portrait
+     * mode, landscape in use), display 2 720 x 960, MemTotal 11594028 kB (the 12 GB model). The maker is Qualcomm's reference name, not
+     * Anbernic's, so the model alone decides: exactly "RG DDS" (spaces / dashes / underscores ignored), whatever the maker. A firmware
+     * that does say Anbernic is also taken with "RG DDS" anywhere in the model, the device or the product name. Never another Anbernic
+     * (the RG DS, the RG 557 ...).
      */
     fun isRgDds(manufacturer: String?, model: String?, device: String? = null, product: String? = null): Boolean {
+        if (squash(model) == "RGDDS") return true
         if (!squash(manufacturer).contains("ANBERNIC")) return false
         return listOf(model, device, product).any { squash(it).contains("RGDDS") }
     }
