@@ -10,7 +10,9 @@ import java.util.Locale
  * Vulkan 1.1 instance"). The owner's ruling (2026-12-01): "Generic Adreno 7xx profile: use the phone's own driver on non-Thor Adreno
  * 7xx; the player tests it."
  *
- * So, in order (the first two exactly as before):
+ * So, in order (the first two exactly as before, the RG DDS ahead of them all):
+ * - [Kind.RG_DDS]: the Anbernic RG DDS by its maker and model ([RgDds.isRgDds]): its Adreno A22 has no three-digit model, so the renderer
+ *   alone would take it to the Thor's 740 profile; the phone's own Vulkan driver at the top screen's 1200 x 720.
  * - [Kind.ADRENO_8XX]: an Adreno 8xx device (the launcher's own read: renderer, SoC, hardware).
  * - [Kind.THOR_LITE]: the Thor Lite's Adreno 650 (or any 6xx).
  * - [Kind.ADRENO_7XX_SYSTEM]: an Adreno 7xx that is NOT a 740 and not an AYN device: the phone's own (vendor) Vulkan driver.
@@ -18,7 +20,7 @@ import java.util.Locale
  *   unreadable renderer, a non-Adreno GPU.
  */
 object GpuProfilePick {
-    enum class Kind { ADRENO_8XX, THOR_LITE, ADRENO_7XX_SYSTEM, ADRENO_740 }
+    enum class Kind { RG_DDS, ADRENO_8XX, THOR_LITE, ADRENO_7XX_SYSTEM, ADRENO_740 }
 
     /** the Adreno model number in a GL renderer string ("Adreno (TM) 722" -> 722); null = not an Adreno or no number */
     fun adrenoModel(renderer: String?): Int? {
@@ -39,7 +41,8 @@ object GpuProfilePick {
         return m in 700..799 && m != 740 && !isAyn(manufacturer)
     }
 
-    fun kind(adreno8xx: Boolean, thorLite: Boolean, renderer: String?, manufacturer: String?): Kind = when {
+    fun kind(adreno8xx: Boolean, thorLite: Boolean, renderer: String?, manufacturer: String?, rgDds: Boolean = false): Kind = when {
+        rgDds -> Kind.RG_DDS
         adreno8xx -> Kind.ADRENO_8XX
         thorLite -> Kind.THOR_LITE
         isGeneric7xx(renderer, manufacturer) -> Kind.ADRENO_7XX_SYSTEM

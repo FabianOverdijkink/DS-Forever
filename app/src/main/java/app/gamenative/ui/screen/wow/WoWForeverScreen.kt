@@ -1300,13 +1300,15 @@ private const val ADRENO_8XX_DRIVER = "Turnip-V32-RP6sched"
 private const val SYSTEM_DRIVER = "System"
 /** the generic Adreno 7xx profile's label (GpuProfile.generic) */
 private const val GENERIC_LABEL = "Adreno 7xx"
+/** the Anbernic RG DDS profile's label (GpuProfile.generic: it takes the generic profile's cautious extras too) */
+private const val RG_DDS_LABEL = "RG DDS"
 private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
 private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
 
 private data class GpuProfile(val driver: String, val tuDebug: String, val screenSize: String, val label: String, val edition: String,
                               val adreno7xx: Boolean = false) {
     /** the generic Adreno 7xx profile (its label: a test driver's copy keeps it) */
-    val generic: Boolean get() = label == GENERIC_LABEL
+    val generic: Boolean get() = label == GENERIC_LABEL || label == RG_DDS_LABEL
 
     companion object {
         /**
@@ -1336,11 +1338,23 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
         // issues 646 / 639 (the owner's ruling 2026-12-01): the pick itself is GpuProfilePick (pure, tested); the reads are the same
         // ones as before, evaluated in the same order (8xx, then Lite), plus the renderer's Adreno model for the generic 7xx profile
         private fun profileFor(context: Context): GpuProfile {
+            val rgDds = RgDds.isRgDdsNow()
+            if (rgDds) {
+                // the Anbernic RG DDS (RgDds): the phone's own Vulkan driver through the Wrapper, the top screen's own 1200 x 720.
+                // UNTESTED on the device. The renderer is read for the report and DD-Turnip's offer only
+                val renderer = runCatching { GPUInformation.getRenderer(context) }.getOrNull()
+                val p = GpuProfile(SYSTEM_DRIVER, "noconform", RgDds.SCREEN_SIZE, RG_DDS_LABEL, RgDds.EDITION)
+                Timber.i("GPU profile: %s (%s; driver %s; renderer %s)", p.label, GpuProfilePick.Kind.RG_DDS, p.driver, renderer ?: "not read")
+                return p.copy(adreno7xx = GpuProfilePick.isAdreno7xx(renderer))
+            }
             val adreno8xx = isAdreno8xxDevice(context)
             val lite = !adreno8xx && isThorLite(context)
             val renderer = if (adreno8xx || lite) null else runCatching { GPUInformation.getRenderer(context) }.getOrNull()
             val kind = GpuProfilePick.kind(adreno8xx, lite, renderer, Build.MANUFACTURER)
             val p = when (kind) {
+                // handled above (never reached: rgDds is not passed here)
+                GpuProfilePick.Kind.RG_DDS ->
+                    GpuProfile(SYSTEM_DRIVER, "noconform", RgDds.SCREEN_SIZE, RG_DDS_LABEL, RgDds.EDITION)
                 GpuProfilePick.Kind.ADRENO_8XX ->
                     GpuProfile(ADRENO_8XX_DRIVER, "noconform,sysmem", "1280x720", "Adreno 8xx", "Snapdragon 8 Elite / Adreno 8xx")
                 // 1.0.17 (the user: "there are 4 different versions of the ayn thor"; pick "Add a Lite profile now"): the Thor Lite's
@@ -1551,7 +1565,8 @@ private fun withRenderSize(context: Context, p: GpuProfile): GpuProfile {
     com.jrees.wowcompanion.Settings.init(context)
     val lines = com.jrees.wowcompanion.Settings.renderSize
     val panel = containerPanel(context)
-    val screen = PanelFit.renderScreen(lines, panel)
+    // the Anbernic RG DDS: the lines at the top screen's own 5:3 shape, never above its 720 lines (RgDds.renderScreen)
+    val screen = if (RgDds.isRgDdsNow()) RgDds.renderScreen(lines, panel) else PanelFit.renderScreen(lines, panel)
     com.jrees.wowcompanion.RenderSize.launched = lines
     Timber.i("Render size %s (%s): container screen %s (profile %s)", com.jrees.wowcompanion.RenderSize.label(lines),
         if (com.jrees.wowcompanion.Settings.renderSizePicked) "the player's pick" else "the default", screen, p.screenSize)
@@ -1638,8 +1653,13 @@ private fun containerPanel(context: Context): String? {
             ?.let { PanelFit.defaultFor(it.physicalWidth, it.physicalHeight) }
     }.getOrNull()
     val thor = GpuProfilePick.isAyn(Build.MANUFACTURER)
-    val panel = PanelFit.containerPanel(d0, swapped, thor)
-    if (panel != d0) Timber.i("Container shape: the game's display %d (%s), not display 0's (%s): Swap screens", id, panel, d0)
+    // the Anbernic RG DDS: display 0's exact 5:3 size instead of the 16:10 bucket (RgDds.exactPanel); Swap screens as everywhere else
+    val d0Exact = if (!RgDds.isRgDdsNow()) d0 else runCatching {
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode
+            ?.let { RgDds.exactPanel(it.physicalWidth, it.physicalHeight) }
+    }.getOrNull() ?: d0
+    val panel = PanelFit.containerPanel(d0Exact, swapped, thor)
+    if (panel != d0Exact) Timber.i("Container shape: the game's display %d (%s), not display 0's (%s): Swap screens", id, panel, d0Exact)
     return panel
 }
 

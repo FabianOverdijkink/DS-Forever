@@ -36,6 +36,9 @@ class PanelFitSwapTest {
     @Test fun bothContainerReadsGoThroughTheGamesDisplay() {
         val src = File("src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt").readText()
         assertEquals("detect and the render size read the same panel", 2, src.split("val panel = containerPanel(context)").size - 1)
-        assertTrue(src.contains("PanelFit.containerPanel(d0, swapped, thor)"))
+        // display 0's panel: its exact size on the Anbernic RG DDS only (RgDds.exactPanel), else d0 as before
+        assertTrue(src.contains("PanelFit.containerPanel(d0Exact, swapped, thor)"))
+        assertTrue(src.contains("val d0Exact = if (!RgDds.isRgDdsNow()) d0 else"))
+        assertTrue(src.contains("?.let { RgDds.exactPanel(it.physicalWidth, it.physicalHeight) }\n    }.getOrNull() ?: d0"))
     }
 }

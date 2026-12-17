@@ -1,0 +1,75 @@
+package app.gamenative.ui.screen.wow
+
+import android.os.Build
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * THE ANBERNIC RG DDS (Snapdragon G2 Gen 2 / Adreno A22, 8 or 12 GB, a 1200 x 720 top screen and a 960 x 720 bottom screen, Android 16).
+ *
+ * Why it needs its own profile:
+ * - its GPU is not a numbered Adreno 7xx/8xx, so a renderer such as "Adreno (TM) A22" has no three-digit model and the pick fell through
+ *   to the Thor's Adreno 740 profile ([GpuProfilePick.kind]): the Thor's own Turnip build, which is not known to drive this chip;
+ * - its top screen is 5:3. The container's default shape for a panel under 1.7 is 16:10 ([PanelFit.defaultFor]), 4 % off a 5:3 panel,
+ *   more than [PanelFit.TOLERANCE], so taps would be refused and the picture stretched.
+ *
+ * The RG DDS therefore takes the phone's own (vendor) Vulkan driver, as the generic Adreno 7xx profile does, and the top screen's exact
+ * shape. UNTESTED on the device: every value here is from the published specifications.
+ *
+ * Pure, apart from [isRgDdsNow], so a JVM test covers it.
+ */
+internal object RgDds {
+    /** the top screen's native size */
+    const val TOP_WIDTH = 1200
+    const val TOP_HEIGHT = 720
+
+    /** the container's default size: the top screen's own pixels, 1:1 */
+    const val SCREEN_SIZE = "${TOP_WIDTH}x$TOP_HEIGHT"
+
+    /** the report's words */
+    const val EDITION = "Anbernic RG DDS: Snapdragon G2 Gen 2 / Adreno A22, the phone's own Vulkan driver (untested)"
+
+    /** "RG DDS", "RG-DDS", "rg_dds", "RGDDS" -> "RGDDS" */
+    private fun squash(s: String?): String = s.orEmpty().uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    /**
+     * the RG DDS by Build's words: the maker Anbernic and "RG DDS" in the model, the device or the product name (whichever Anbernic's
+     * firmware fills in). Never another Anbernic (the RG DS, the RG 557 ...) and never a device of another maker.
+     */
+    fun isRgDds(manufacturer: String?, model: String?, device: String? = null, product: String? = null): Boolean {
+        if (!squash(manufacturer).contains("ANBERNIC")) return false
+        return listOf(model, device, product).any { squash(it).contains("RGDDS") }
+    }
+
+    /** this device */
+    fun isRgDdsNow(): Boolean =
+        runCatching { isRgDds(Build.MANUFACTURER, Build.MODEL, Build.DEVICE, Build.PRODUCT) }.getOrDefault(false)
+
+    /**
+     * the panel the container's shape follows on the RG DDS: display 0's own physical size ([w] x [h], landscape) when it is the 5:3 top
+     * screen, else null (the caller keeps [PanelFit]'s bucketed default)
+     */
+    fun exactPanel(w: Int, h: Int): String? {
+        if (w <= 0 || h <= 0) return null
+        val long = maxOf(w, h)
+        val short = minOf(w, h)
+        val ratio = long.toFloat() / short
+        return if (abs(ratio - TOP_WIDTH.toFloat() / TOP_HEIGHT) <= PanelFit.TOLERANCE) "${long}x$short" else null
+    }
+
+    /**
+     * Render size on the RG DDS (Settings > Performance): [lines] tall at the [panel]'s own shape, never taller than the panel (the top
+     * screen has 720 lines: 1080p or 900p would only cost GPU time for nothing). 720 -> "1200x720", 540 -> "900x540". A [panel] that is
+     * not a size: [PanelFit.renderScreen]'s answer.
+     */
+    fun renderScreen(lines: Int, panel: String?): String {
+        val ratio = PanelFit.ratio(panel) ?: return PanelFit.renderScreen(lines, panel)
+        val panelLines = panel!!.lowercase(Locale.ROOT).split("x").mapNotNull { it.trim().toIntOrNull() }.minOrNull()
+            ?: return PanelFit.renderScreen(lines, panel)
+        val h = lines.coerceIn(1, panelLines)
+        // even width: the X surface and the video encoders want even sizes
+        val w = ((h * ratio) / 2f).roundToInt() * 2
+        return "${w}x$h"
+    }
+}
