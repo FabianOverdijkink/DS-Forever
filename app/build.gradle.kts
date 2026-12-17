@@ -56,13 +56,15 @@ android {
         manifestPlaceholders["screenOrientation"] = "unspecified"
         buildConfigField("boolean", "XR_BUILD", "false")
 
-        versionCode = 1679
-        versionName = "1.0.59"
+        // RG DDS fork (FabianOverdijkink/DS-Forever): upstream 1.0.59 / 1679 plus a fourth number for this fork's own releases;
+        // every fork release raises both (the updater installs only a higher versionCode signed with the same key)
+        versionCode = 1680
+        versionName = "1.0.59.1"
 
         buildConfigField("boolean", "GOLD", "false")
         // DS Forever's self-update (Track C, the user's rulings 2026-10-12): the PUBLIC release repo "owner/repo" whose latest GitHub
         // release carries DS-Forever-<version>.apk. Empty = no repo yet: the update check says so and does nothing. No token, ever.
-        buildConfigField("String", "DSF_RELEASE_REPO", "\"Jreese702/DS-Forever\"")
+        buildConfigField("String", "DSF_RELEASE_REPO", "\"FabianOverdijkink/DS-Forever\"")
         val iconValue = "@mipmap/ic_launcher"
         val iconRoundValue = "@mipmap/ic_launcher_round"
         manifestPlaceholders.putAll(
