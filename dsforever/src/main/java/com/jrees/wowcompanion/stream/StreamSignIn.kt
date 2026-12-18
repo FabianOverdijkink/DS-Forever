@@ -148,6 +148,20 @@ class SignInBoard(c: Context, private val onClose: () -> Unit) : FrameLayout(c) 
         show(0)
     }
 
+    /** the board's height now: the Thor's 780 where it fits, else what the screen leaves under the head and the dots' line ([boardFor]) */
+    private var boardH = BOARD_H
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val h = MeasureSpec.getSize(hSpec)
+        val want = boardFor(h)
+        if (h > 0 && want != boardH) {
+            boardH = want
+            kb.fillHeight = want
+            (kb.layoutParams as LayoutParams).height = want
+        }
+        super.onMeasure(wSpec, hSpec)
+    }
+
     private fun show(t: Int) {
         tab = t
         dots.visibility = if (t == 0) View.VISIBLE else View.GONE
@@ -190,7 +204,7 @@ class SignInBoard(c: Context, private val onClose: () -> Unit) : FrameLayout(c) 
     }
 
     private inner class Head(c: Context) : View(c) {
-        private fun tabRect(i: Int) = RectF(width / 2f - 360f + i * 370f, 18f, width / 2f - 10f + i * 370f, 98f)
+        private fun tabRect(i: Int): RectF { val (x, w) = tabsFor(width.toFloat()); return RectF(x + i * (w + 20f), 18f, x + i * (w + 20f) + w, 98f) }
         private fun close() = RectF(width - 40f - CLOSE_W, 18f, width - 40f, 98f)
         override fun onDraw(g: Canvas) {
             UiKit.tab(g, tabRect(0), "Keyboard", tab == 0)
@@ -213,7 +227,7 @@ class SignInBoard(c: Context, private val onClose: () -> Unit) : FrameLayout(c) 
         override fun onDraw(g: Canvas) {
             if (count == 0) return
             val p = UiKit.bodyPaint(44f, Theme.gold).apply { textAlign = Paint.Align.CENTER }
-            g.drawText("•".repeat(count.coerceAtMost(32)), width / 2f, (height - BOARD_H + HEAD_H) / 2f + 16f, p)
+            g.drawText("•".repeat(count.coerceAtMost(32)), width / 2f, (height - boardH + HEAD_H) / 2f + 16f, p)
         }
     }
 
@@ -222,5 +236,25 @@ class SignInBoard(c: Context, private val onClose: () -> Unit) : FrameLayout(c) 
         private const val BOARD_H = 780
         private const val HEAD_H = 116
         private const val CLOSE_W = 160f
+        /** the line the dots of what was typed take between the head and the board, at the least */
+        private const val DOTS_MIN = 64
+
+        /**
+         * pure (the Anbernic RG DDS, 2026-12-18: its 960 x 720 bottom screen showed the 780 px board over the head, the number row
+         * cut by the tabs): the board's height on a screen [h] tall: the Thor's 780 where it fits under the head and the dots' line,
+         * else what is left there (720 -> 540). Unknown (0) = 780
+         */
+        internal fun boardFor(h: Int): Int = if (h <= 0) BOARD_H else minOf(BOARD_H, h - HEAD_H - DOTS_MIN).coerceAtLeast(240)
+
+        /**
+         * pure: the two tabs' left and width on a screen [w] wide: the Thor's (350 wide, centred) where they clear Close, else moved
+         * left and narrowed to end 20 px before it (RG DDS 960: 40 and 340, where the centred pair ran under Close)
+         */
+        internal fun tabsFor(w: Float): Pair<Float, Float> {
+            val closeLeft = w - 40f - CLOSE_W
+            val tabW = minOf(350f, (closeLeft - 20f - 40f - 20f) / 2f).coerceAtLeast(120f)
+            val x = minOf(w / 2f - 360f, closeLeft - 20f - (tabW * 2f + 20f)).coerceAtLeast(40f)
+            return x to tabW
+        }
     }
 }
