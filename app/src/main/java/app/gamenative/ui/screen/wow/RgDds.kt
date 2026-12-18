@@ -28,7 +28,12 @@ internal object RgDds {
     const val SCREEN_SIZE = "${TOP_WIDTH}x$TOP_HEIGHT"
 
     /** the report's words */
-    const val EDITION = "Anbernic RG DDS: Snapdragon G2 Gen 2 (SG6275P) / Adreno 22, the phone's own Vulkan driver"
+    const val EDITION = "Anbernic RG DDS: Snapdragon G2 Gen 2 (SG6275P) / Adreno 22, Turnip V32 (sysmem)"
+    /**
+     * TU_DEBUG for the RG DDS's Turnip: sysmem, as DroidDeck runs the Adreno 722 family and as the Retroid Pocket Duo's 722 needed it
+     * (2026-12-18: the phone's own Vulkan driver hung the GPU at WoW's login screen, gx.log "Device Removed Reason: GPU Hung")
+     */
+    const val TU_DEBUG = "noconform,sysmem"
 
     /** "RG DDS", "RG-DDS", "rg_dds", "RGDDS" -> "RGDDS" */
     private fun squash(s: String?): String = s.orEmpty().uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }

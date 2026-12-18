@@ -59,9 +59,10 @@ class RgDdsTest {
         assertEquals(Kind.ADRENO_7XX_SYSTEM, GpuProfilePick.kind(false, false, "Adreno (TM) 722", "Moorechip"))
     }
 
-    @Test fun theLauncherGivesTheRgDdsThePhonesOwnDriverAtItsOwnSize() {
+    @Test fun theLauncherGivesTheRgDdsTurnipV32AtItsOwnSize() {
         assertEquals("1200x720", RgDds.SCREEN_SIZE)
-        assertTrue("GpuProfile(SYSTEM_DRIVER, \"noconform\", RgDds.SCREEN_SIZE, RG_DDS_LABEL, RgDds.EDITION)" in launcher)
+        assertTrue("GpuProfile(ADRENO_8XX_DRIVER, RgDds.TU_DEBUG, RgDds.SCREEN_SIZE, RG_DDS_LABEL, RgDds.EDITION)" in launcher)
+        assertEquals("noconform,sysmem", RgDds.TU_DEBUG)
         assertTrue("private const val RG_DDS_LABEL = \"RG DDS\"" in launcher)
         // the generic profile's cautious extras (test driver row, 540p step, 30 fps default, perf lines) apply to it too
         assertTrue("val generic: Boolean get() = label == GENERIC_LABEL || label == RG_DDS_LABEL" in launcher)

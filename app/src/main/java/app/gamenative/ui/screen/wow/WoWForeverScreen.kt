@@ -1340,10 +1340,11 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
         private fun profileFor(context: Context): GpuProfile {
             val rgDds = RgDds.isRgDdsNow()
             if (rgDds) {
-                // the Anbernic RG DDS (RgDds): the phone's own Vulkan driver through the Wrapper, the top screen's own 1200 x 720.
-                // UNTESTED on the device. The renderer is read for the report and DD-Turnip's offer only
+                // the Anbernic RG DDS (RgDds): Turnip V32 (it lists the 722 family; chip 0x43030b00) with sysmem, the top screen's own
+                // 1200 x 720. 2026-12-18 on the device: the phone's own driver hung the GPU at the login screen ("GPU Hung", twice).
+                // The renderer is read for the report and DD-Turnip's offer only
                 val renderer = runCatching { GPUInformation.getRenderer(context) }.getOrNull()
-                val p = GpuProfile(SYSTEM_DRIVER, "noconform", RgDds.SCREEN_SIZE, RG_DDS_LABEL, RgDds.EDITION)
+                val p = GpuProfile(ADRENO_8XX_DRIVER, RgDds.TU_DEBUG, RgDds.SCREEN_SIZE, RG_DDS_LABEL, RgDds.EDITION)
                 Timber.i("GPU profile: %s (%s; driver %s; renderer %s)", p.label, GpuProfilePick.Kind.RG_DDS, p.driver, renderer ?: "not read")
                 return p.copy(adreno7xx = GpuProfilePick.isAdreno7xx(renderer))
             }
@@ -1354,7 +1355,7 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
             val p = when (kind) {
                 // handled above (never reached: rgDds is not passed here)
                 GpuProfilePick.Kind.RG_DDS ->
-                    GpuProfile(SYSTEM_DRIVER, "noconform", RgDds.SCREEN_SIZE, RG_DDS_LABEL, RgDds.EDITION)
+                    GpuProfile(ADRENO_8XX_DRIVER, RgDds.TU_DEBUG, RgDds.SCREEN_SIZE, RG_DDS_LABEL, RgDds.EDITION)
                 GpuProfilePick.Kind.ADRENO_8XX ->
                     GpuProfile(ADRENO_8XX_DRIVER, "noconform,sysmem", "1280x720", "Adreno 8xx", "Snapdragon 8 Elite / Adreno 8xx")
                 // 1.0.17 (the user: "there are 4 different versions of the ayn thor"; pick "Add a Lite profile now"): the Thor Lite's
