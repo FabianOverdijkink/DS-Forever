@@ -694,15 +694,27 @@ object WowClientDownloader {
     private fun syncIndices(gameRoot: File, cdn: Cdn, cdnConfig: Map<String, List<String>>, onStatus: (String) -> Unit, stopped: () -> Boolean = { false }) {
         val indicesDir = File(gameRoot, "Data/indices")
         indicesDir.mkdirs()
-        val required = listOf("archives", "patch-archives").flatMap { cdnConfig[it].orEmpty() } +
-            listOf("file-index", "patch-file-index", "archive-group", "patch-archive-group").mapNotNull { cdnConfig[it]?.firstOrNull() }
-        // a kept index that is not its name's (a sign-in page saved by an older build, a cut file) is fetched again
-        val missing = required.distinct().filter { !indexFileOk(File(indicesDir, "$it.index"), it) }
-        missing.forEachIndexed { index, hash ->
+        val missing = indexPlan(cdnConfig).filter { (hash, _) -> !indexFileOk(File(indicesDir, "$hash.index"), hash) }
+        missing.forEachIndexed { index, (hash, kind) ->
             if (stopped()) throw UpdateStopped()
             onStatus("Syncing index archive (${index + 1}/${missing.size})...")
-            cdn.indexTo(hash, File(indicesDir, "$hash.index"))
+            cdn.indexTo(hash, File(indicesDir, "$hash.index"), kind)
         }
+    }
+
+    /**
+     * pure: every index [syncIndices] keeps, with the CDN folder it lives in. The patch side's indices (patch-archives,
+     * patch-file-index) are under "patch/", not "data/" (RG DDS, 2026-12-18, build 71542: 79 patch-archive indices asked under data/
+     * got 404 / 403 and, from level3.ssl, a 502 that stopped the whole install). The archive groups are built by the client itself
+     * (never on the CDN); a missing one stays a "missing", as before.
+     */
+    internal fun indexPlan(cdnConfig: Map<String, List<String>>): List<Pair<String, String>> {
+        val data = cdnConfig["archives"].orEmpty() +
+            listOf("file-index", "archive-group").mapNotNull { cdnConfig[it]?.firstOrNull() }
+        val patch = cdnConfig["patch-archives"].orEmpty() +
+            listOf("patch-file-index", "patch-archive-group").mapNotNull { cdnConfig[it]?.firstOrNull() }
+        // a kept index that is not its name's (a sign-in page saved by an older build, a cut file) is fetched again by the caller
+        return (data.map { it to "data" } + patch.map { it to "patch" }).distinctBy { it.first }
     }
 
     private fun updateBuildInfo(gameRoot: File, target: VersionCheckResult, buildConfig: Map<String, List<String>> = emptyMap()) {
@@ -776,10 +788,15 @@ object WowClientDownloader {
      * (build config / CDN config) must hash to its own key ([configOk]); an archive index to its name ([indexOk]). A host whose answer
      * fails goes on to the next one, and a network failure is never reported as "missing" (a 403/404 elsewhere no longer hides it).
      */
+    /** [Cdn]'s pauses before it asks every host again: two more rounds, 3 s then 10 s */
+    internal val RETRY_PAUSES_MS = listOf(3_000L, 10_000L)
+
     internal class Cdn(
         /** HTTPS base URLs, e.g. "https://level3.ssl.blizzard.com" ([CdnHttps.servers]; the tests' local server may be http) */
         val servers: List<String>,
         val path: String,
+        /** the pauses before a whole round of hosts is tried again (tests pass none) */
+        private val retryPausesMs: List<Long> = RETRY_PAUSES_MS,
     ) {
         fun require(kind: String, key: String) =
             fetch(kind, key, verify = if (kind == "config") ({ b -> configOk(b, key) }) else null) ?: throw IOException("CDN is missing $kind/$key")
@@ -788,7 +805,7 @@ object WowClientDownloader {
          * an archive index ("<hash>.index") streamed to [dest] whole or not at all, checked against its name by its footer (issue #70:
          * an archive-group index is tens of MB); false = missing
          */
-        fun indexTo(hash: String, dest: File) = fetchTo("data", "$hash.index", dest, verify = { b -> indexOk(b.tail, hash) })
+        fun indexTo(hash: String, dest: File, kind: String = "data") = fetchTo(kind, "$hash.index", dest, verify = { b -> indexOk(b.tail, hash) })
 
         /**
          * a small body (a config, the install manifest, an encoding-table range) in memory, streamed into an array of its own length
@@ -839,6 +856,21 @@ object WowClientDownloader {
          * next host is tried). "missing" (null) only when every host that answered said so: a failed one is a network error to retry
          */
         private fun <T> each(kind: String, key: String, range: LongRange?, take: (okhttp3.Response, String) -> T): T? {
+            // a round where every host failed (a 5xx, a dropped Wi-Fi) is tried again after a pause before the install stops
+            // (RG DDS, 2026-12-18: one 502 from level3.ssl or a DNS blip ended a 30-minute install); "missing" is never retried
+            var round = 0
+            while (true) {
+                try {
+                    return eachOnce(kind, key, range, take)
+                } catch (e: IOException) {
+                    if (round >= retryPausesMs.size || e.message?.startsWith("No CDN servers") == true) throw e
+                    Timber.w("CDN $kind/$key: ${e.message}; again in ${retryPausesMs[round]} ms")
+                    Thread.sleep(retryPausesMs[round++])
+                }
+            }
+        }
+
+        private fun <T> eachOnce(kind: String, key: String, range: LongRange?, take: (okhttp3.Response, String) -> T): T? {
             var failure: IOException? = null
             var refused: IOException? = null
             var missing = false

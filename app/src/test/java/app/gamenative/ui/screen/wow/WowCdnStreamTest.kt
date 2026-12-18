@@ -52,7 +52,7 @@ class WowCdnStreamTest {
     }
 
     private fun host(s: MockWebServer) = "127.0.0.1:${s.port}"
-    private fun cdn(vararg servers: MockWebServer) = WowClientDownloader.Cdn(servers.map { "http://" + host(it) }, "tpr/wow")
+    private fun cdn(vararg servers: MockWebServer) = WowClientDownloader.Cdn(servers.map { "http://" + host(it) }, "tpr/wow", retryPausesMs = emptyList())
     private val dest get() = File(root, "Data/client.blte")
     private fun nothingLeft() {
         assertFalse("dest was written", dest.exists())
@@ -188,5 +188,41 @@ class WowCdnStreamTest {
         val body = bytes(5000)
         goodAnswer = { ok(body) }
         assertTrue(cdn(good).fetch("data", key)!!.contentEquals(body))
+    }
+
+    /** RG DDS, 2026-12-18: a round where every host failed (a 502) is asked again after a pause, and then succeeds */
+    @Test fun aRoundThatFailedEverywhereIsAskedAgain() {
+        var asked = 0
+        val body = bytes(64)
+        goodAnswer = { if (++asked == 1) MockResponse().setResponseCode(502) else ok(body) }
+        val cdn = WowClientDownloader.Cdn(listOf("http://" + host(good)), "tpr/wow", retryPausesMs = listOf(1L))
+        assertTrue(cdn.fetchTo("data", key, dest))
+        assertEquals(2, asked)
+        assertEquals(body.toList(), dest.readBytes().toList())
+    }
+
+    /** a "missing" (404 everywhere) is never asked again; a failure past the last pause still throws */
+    @Test fun aMissingIsNotRetriedAndAFailureStillThrowsAtTheEnd() {
+        var asked = 0
+        goodAnswer = { asked++; MockResponse().setResponseCode(404) }
+        val cdn = WowClientDownloader.Cdn(listOf("http://" + host(good)), "tpr/wow", retryPausesMs = listOf(1L, 1L))
+        assertFalse(cdn.fetchTo("data", key, dest))
+        assertEquals(1, asked)
+        asked = 0
+        goodAnswer = { asked++; MockResponse().setResponseCode(502) }
+        throws("three 502 rounds") { cdn.fetchTo("data", key, dest) }
+        assertEquals(3, asked)
+        nothingLeft()
+    }
+
+    /** the patch side's indices are asked under patch/, the rest under data/ (build 71542: data/ had none of the 79) */
+    @Test fun patchIndicesComeFromThePatchFolder() {
+        val plan = WowClientDownloader.indexPlan(mapOf(
+            "archives" to listOf("a1", "a2"), "patch-archives" to listOf("p1"),
+            "file-index" to listOf("fi"), "patch-file-index" to listOf("pfi"),
+            "archive-group" to listOf("ag"), "patch-archive-group" to listOf("pag"),
+        )).toMap()
+        assertEquals(mapOf("a1" to "data", "a2" to "data", "fi" to "data", "ag" to "data",
+            "p1" to "patch", "pfi" to "patch", "pag" to "patch"), plan)
     }
 }
