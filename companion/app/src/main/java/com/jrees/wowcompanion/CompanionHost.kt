@@ -723,6 +723,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         bagsView = BagsView(this)
         // bags controller mode (bags session, AGENT_LOG 2026-09-28): the Bags room while the addon holds the controller
         bagsView.onController = { on, why -> onBagsController(on, why) }
+        // issue 712: Y > Link in Chat: the Chat room opens with "[Item Name]" in the composer (the add-on links it at Send)
+        bagsView.onLinkPicked = { n -> ui.post { showChatRoom(); chatView.insertLink(n) } }
         // bags-de1 (the user's list 2026-11-16: "The disenchant cast bar is visible"): the Disenchant grid's foot is Home's own cast bar,
         // painted by CastView from the same actionbar document; the grid's A starts it at the press
         bagsView.castBar = { c, r, now -> castView.drawCastInto(c, r, now) }
@@ -932,6 +934,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         questsView.psMenu.onPress = { psHandoff.playerPressed() }          // fix/desk-click-switch: the player's press ends the hand-off
         questsView.onFocusPicked = { id, on -> mapView.psRelease(); if (on) { mapView.pinRelease(); mapView.focusPicked(id) } else mapView.focusCleared(id) }
         questsView.onTrackPicked = { id -> mapView.playerTracked(id) }     // issue 650: the player's own track
+        // issue 712: More > Link in Chat: the Chat room opens with "[Quest Title]" in the composer (the add-on links it at Send)
+        questsView.onLinkPicked = { n -> ui.post { showChatRoom(); chatView.insertLink(n) } }
         // pg1: the Polestar tab's X / Y (the one pnav Skip / Previous tap), its fight state, and Home's / the Map room's "Choose your
         // path" row (D4): the Quests room straight on the choice
         questsView.onPolestarSkip = { prev -> polestarSkipTap(prev) }
@@ -5056,9 +5060,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     /**
      * THE START SCREEN STILL UP AFTER THE SIGN-IN (the triage: Home's add-ons card never shows over it): past the login screen the plain
-     * waiting line is the existing "Waiting for the world."; once the game's memory says it is in the world (>= ~2.5 GB for 30 s) with no
-     * word from the add-ons this clock, the line's panel says what the card would - its text, with How (AddonSilence.startMode). The
-     * add-ons' first current document takes the start screen away as always. Main thread.
+     * waiting line is the existing "Waiting for the world."; once the game's memory says it is in the world (>= ~2.5 GB for 30 s and
+     * steady, issue 711) with no word from the add-ons for the SAY line's wait this clock, the line's panel says what the card would -
+     * its text, with How (AddonSilence.startMode). The add-ons' first current document takes the start screen away as always. Main
+     * thread.
      */
     private fun startAddonsStep() {
         if (!::startView.isInitialized) return
@@ -5070,9 +5075,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             !(::setupView.isInitialized && setupView.visibility == View.VISIBLE)
         val signedIn = NativeLogin.pastLogin || (::loginWatch.isInitialized && loginWatch.state.realm)
         // the review: the game's traffic quiet (character select after a normal logout, its memory still high) holds a new word back
+        // issue 711: a NEW word wants the memory steady too (a slow world load still climbing is not the world) and the silence as long
+        // as the SAY line's wait (2 minutes past the login screen); one already on show stays on the memory's height alone (no flicker
+        // when a busy world rises for one sample)
+        val shown = startView.addons != null
         val mode = if (!free) AddonSilence.StartMode.KEEP else AddonSilence.startMode(startView.line, startView.login != StartView.Login.NONE,
-            signedIn, NativeLogin.downloading, silence.silent, worldMem.inWorld, NativeLogin.trafficQuiet, shown = startView.addons != null,
-            downloadingAfter = NativeLogin.downloadingAfter, outOfWorld = NativeLogin.outOfWorldHold)   // issue 560: a disconnect's re-login (until the world is back)
+            signedIn, NativeLogin.downloading, silence.silent, if (shown) worldMem.high else worldMem.inWorld, NativeLogin.trafficQuiet,
+            shown = shown, downloadingAfter = NativeLogin.downloadingAfter,
+            outOfWorld = NativeLogin.outOfWorldHold,   // issue 560: a disconnect's re-login (until the world is back)
+            due = silence.due(System.currentTimeMillis()))
         when (mode) {
             AddonSilence.StartMode.ADDONS -> {
                 if (startView.addons == null) startCause = addonsCause()
@@ -5383,6 +5394,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // fix/res-popup (Dialogs d36): what the game did when the corpse came in range (its event, its show / hide calls for
         // RECOVER_CORPSE, the pop-ups shown by their dialog names, ours offered): numbers and the game's dialog names only
         if (msg.optString("probe") == "corpse") Log.i("WCDLG", "corpse probe: ${msg.optJSONObject("corpse")}")
+        // issue 713 (Interact i199): the trade window's lines (shown / closed, accepts, each action, the partner's seventh slot as a spell's
+        // target), whitelisted keys only (TradeDiag): never a name
+        TradeDiag.line(msg)?.let { l -> Log.i(TradeDiag.TAG, l); if (current) runCatching { DiagLog.event("trade", l) } }
         // 1595 (the user, 2026-12-05: "We are still missing the path on the quest"): Map.lua pn5's route diag (every 10 s while Polestar
         // guides for us) logged as it came - why Polestar's route did or did not come back (gw, gm). Log only.
         if (msg.optString("probe") == "pnavt") Log.i("WCMAP", "polestar route diag: $msg")
@@ -5559,7 +5573,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "chat" -> msg.optJSONObject("chat")?.let { chatView.update(it); homeView.onChat(it); PreviewStage.feedChat(it) }
             // the game's world notice (Chat chat21: the shard transfer's countdown) over Home's chat: current only (a replayed one is old)
             "notice" -> if (current) homeView.onNotice(msg)
-            "chatt", "chatq", "chatlink" -> {
+            "chatt", "chatq", "chatlink" -> if (msg.optString("type") == "chatt" && msg.optString("op") == "bounce") {
+                if (current) homeView.onBounce()          // issue 716: the player's own whisper went to nobody online (Chat.lua's own whisper's answer)
+            } else {
                 chatView.onDoc(msg)      // Chat's rework: typed / quick chat answers, link tooltips
                 if (current && ::interactView.isInitialized) interactView.onChatAnswer(msg)     // 1.0.8: an NPC window's field (chat22)
                 if (current && ::macrosView.isInitialized) macrosView.onChatAnswer(msg)           // the Macros room's field (chat22)
