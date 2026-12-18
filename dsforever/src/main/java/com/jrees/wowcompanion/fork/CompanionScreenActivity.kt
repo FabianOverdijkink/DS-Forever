@@ -156,7 +156,7 @@ class CompanionScreenActivity : Activity(), HostShell {
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
         com.jrees.wowcompanion.StartKeys.motion(ev) || super.dispatchGenericMotionEvent(ev)
 
-    override fun setHostContent(v: View) = setContentView(v)
+    override fun setHostContent(v: View) = setContentView(DesignScaleFrame.wrap(this, v))
     override fun hostGone(): Boolean = isFinishing || isDestroyed
     override fun recreateHost() { screen?.rebuild() }
     override fun hostWindow() = window

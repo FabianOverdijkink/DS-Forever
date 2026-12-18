@@ -2427,7 +2427,7 @@ private class HostPresentation(outer: Context, display: Display, private val onR
         Display.STATE_ON_SUSPEND -> "on suspend"; Display.STATE_VR -> "vr"; else -> "unknown"
     }
 
-    override fun setHostContent(v: View) = setContentView(v)
+    override fun setHostContent(v: View) = setContentView(DesignScaleFrame.wrap(context, v))
     override fun hostGone(): Boolean = !up
     override fun hostRestore() = com.jrees.wowcompanion.BottomSync.take(android.os.SystemClock.elapsedRealtime(), com.jrees.wowcompanion.LauncherHooks.gameStartSec,
         android.os.SystemClock.uptimeMillis())
