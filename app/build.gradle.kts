@@ -59,8 +59,8 @@ android {
         // RG DDS fork (FabianOverdijkink/DS-Forever): upstream's version plus a fourth number for this fork's own releases, and
         // versionCode = upstream's x 10 + that number (1.0.60 / 1683 -> 1.0.60.1 / 16831), so a fork release always outranks the one
         // before it, whatever step upstream takes (the updater installs only a higher versionCode signed with the same key)
-        versionCode = 16832
-        versionName = "1.0.60.2"
+        versionCode = 16833
+        versionName = "1.0.60.3"
 
         buildConfigField("boolean", "GOLD", "false")
         // DS Forever's self-update (Track C, the user's rulings 2026-10-12): the PUBLIC release repo "owner/repo" whose latest GitHub

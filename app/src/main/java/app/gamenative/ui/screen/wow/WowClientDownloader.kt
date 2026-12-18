@@ -504,6 +504,7 @@ object WowClientDownloader {
             archives = lazy { cdnConfig?.let { ArchiveLocator(cdn, gameRoot, it.getValue("archives")) } },
             onStatus = onStatus,
             stopped = stopped,
+            region = target.region ?: directBranch(null),
         )
         try {
             cdnConfig?.let { syncIndices(gameRoot, cdn, it, onStatus, stopped) }
@@ -542,6 +543,7 @@ object WowClientDownloader {
                 ArchiveLocator(cdn, gameRoot, parseConfig(String(cdn.require("config", row.getValue("CDN Key")))).getValue("archives"))
             },
             onStatus = onStatus,
+            region = row["Branch"] ?: region,
         ))
     }
 
@@ -574,7 +576,7 @@ object WowClientDownloader {
         val moves = syncClient(
             gameRoot = gameRoot, product = product, cdn = cdn, buildConfig = buildConfig,
             archives = lazy { cdnConfig?.let { ArchiveLocator(cdn, gameRoot, it.getValue("archives")) } },
-            onStatus = onStatus, stopped = stopped,
+            onStatus = onStatus, stopped = stopped, region = row["Branch"],
         )
         commit(moves)
         fixed += moves.size
@@ -601,6 +603,8 @@ object WowClientDownloader {
         archives: Lazy<ArchiveLocator?>,
         onStatus: (String) -> Unit,
         stopped: () -> Boolean = { false },
+        /** the folder's region ("us", "eu", ...): picks the file of that region where the manifest has one per region */
+        region: String? = null,
     ): List<Pair<File, File>> {
         // the install manifest through a file too (issue #70): only its decoded table is held, to be parsed
         val installEncoded = File(gameRoot, "Data/.install.blte")
@@ -610,7 +614,7 @@ object WowClientDownloader {
         } finally {
             installEncoded.delete()
         }
-        val files = parseInstall(install).filter { it.isClientBinary() }
+        val files = oneForEachPath(parseInstall(install).filter { it.isClientBinary() }, { it.relativePath }, { it.tags }, region)
         check(files.isNotEmpty()) { "No Windows ARM64 client files in this build" }
 
         val clientDir = File(gameRoot, product.flavorDir)
@@ -771,6 +775,21 @@ object WowClientDownloader {
     /** .build.info Tags with its region tag ("US?", "EU?", "KR?", "TW?", "CN?") made [region]'s; Tags without one stay as they are */
     internal fun regionTags(tags: String, region: String): String =
         Regex("""(?<=^|[ :])(US|EU|KR|TW|CN)\?(?=$|[ :])""").replace(tags, "${region.uppercase(java.util.Locale.ROOT)}?")
+
+    /**
+     * pure (RG DDS, 2026-12-18, build 1.60.1.71542): the install manifest can list one path twice, once per region (Wow-ARM64.exe
+     * tagged CN, and again tagged EU KR TW US). Both were staged to the same "<file>.download" and the second move found it gone, so
+     * the install failed at its very end. Per path: the entry tagged with [region]; else one not tagged CN; else the first. A path
+     * listed once stays as it is.
+     */
+    internal fun <T> oneForEachPath(entries: List<T>, path: (T) -> String, tags: (T) -> Set<String>, region: String?): List<T> {
+        val want = region?.trim()?.uppercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        val picked = entries.groupBy { path(it).lowercase(java.util.Locale.ROOT) }.mapValues { (_, same) ->
+            same.singleOrNull() ?: same.firstOrNull { want != null && want in tags(it) } ?: same.firstOrNull { "CN" !in tags(it) } ?: same.first()
+        }
+        // the manifest's own order, one entry per path
+        return entries.filter { picked[path(it).lowercase(java.util.Locale.ROOT)] === it }
+    }
 
     private data class InstallEntry(val name: String, val ckey: String, val tags: Set<String>) {
         val relativePath get() = name.replace('\\', '/')
